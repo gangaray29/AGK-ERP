@@ -240,6 +240,7 @@ const NAV_ITEMS = [
     async function handleLogin() {
       const email = document.getElementById('loginId').value.trim();
       const password = document.getElementById('loginPass').value;
+      if (!window.supabaseClient) return cloudStatus(window.agkSupabaseError || 'Supabase connection script not loaded.');
       cloudStatus('Signing in...');
       try {
         const {error} = await supabaseClient.auth.signInWithPassword({email,password});
@@ -258,6 +259,7 @@ const NAV_ITEMS = [
       const email = document.getElementById('loginId').value.trim();
       const password = document.getElementById('loginPass').value;
       const button = document.getElementById('createAccountBtn');
+      if (!window.supabaseClient) return cloudStatus(window.agkSupabaseError || 'Supabase connection script not loaded.');
       if (!email || !email.includes('@') || password.length < 8) {
         return cloudStatus('Enter a valid email and password of at least 8 characters.');
       }
@@ -277,6 +279,7 @@ const NAV_ITEMS = [
     async function cloudResetRequest() {
       const email = document.getElementById('loginId').value.trim();
       if (!email || !email.includes('@')) return cloudStatus('Enter a valid email first.');
+      if (!window.supabaseClient) return cloudStatus(window.agkSupabaseError || 'Supabase connection script not loaded.');
       cloudStatus('Requesting password reset...');
       try {
         const {error} = await supabaseClient.auth.resetPasswordForEmail(email, {
@@ -2721,7 +2724,7 @@ const NAV_ITEMS = [
 
     // Boot Sequence: cloud login required, never trust cached local user ID.
     showLoginOverlay();
-    supabaseClient.auth.onAuthStateChange((event) => {
+    if (window.supabaseClient) window.supabaseClient.auth.onAuthStateChange((event) => {
       if(event==='PASSWORD_RECOVERY') setTimeout(async()=>{
         const password=prompt('New password (minimum 8 characters):');
         if(!password)return;
@@ -2730,5 +2733,6 @@ const NAV_ITEMS = [
         alert(error?error.message:'Password updated.');
       },0);
     });
-    void cloudBoot();
+    if (window.supabaseClient) void cloudBoot();
+    else cloudStatus(window.agkSupabaseError || 'Supabase client missing: deploy public/supabase-config.js and check script loading.');
     if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(console.warn));
