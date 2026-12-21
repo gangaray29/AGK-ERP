@@ -730,8 +730,8 @@
           <input id="loginPass" type="password" value="" placeholder="••••••" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-blue-600" onkeydown="if(event.key==='Enter') handleLogin()" />
         </div>
         <button onclick="handleLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg font-semibold text-sm transition">Sign In</button>
-        <button onclick="cloudSignup()" class="w-full border rounded-lg py-2">Create account</button>
-        <div id="cloudStatus" aria-live="polite" class="text-xs text-blue-700"></div>
+        <button id="createAccountBtn" type="button" onclick="cloudSignup()" class="w-full border rounded-lg py-2">Create account</button>
+        <div id="cloudStatus" role="status" aria-live="polite" class="text-xs text-blue-700 min-h-5"></div>
         <button onclick="cloudImportLocal()" class="w-full border rounded-lg py-2">Import saved browser data to empty cloud</button>
         <div class="flex items-center justify-between pt-1">
           <button onclick="cloudResetRequest()" class="text-amber-600 hover:underline font-medium">Forgot password?</button>

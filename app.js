@@ -240,9 +240,12 @@ const NAV_ITEMS = [
     async function handleLogin() {
       const email = document.getElementById('loginId').value.trim();
       const password = document.getElementById('loginPass').value;
-      const {error} = await supabaseClient.auth.signInWithPassword({email,password});
-      if (error) return alert(error.message);
-      await cloudBoot();
+      cloudStatus('Signing in...');
+      try {
+        const {error} = await supabaseClient.auth.signInWithPassword({email,password});
+        if (error) throw error;
+        await cloudBoot();
+      } catch(error) {cloudStatus('Login failed: '+(error.message || String(error)));}
     }
     async function logoutUser() {
       cloudReady = false;
@@ -254,15 +257,34 @@ const NAV_ITEMS = [
     async function cloudSignup() {
       const email = document.getElementById('loginId').value.trim();
       const password = document.getElementById('loginPass').value;
-      if (!email || password.length < 8) return alert('Enter email and password (minimum 8 characters).');
-      const {error} = await supabaseClient.auth.signUp({email,password,emailRedirectTo:location.origin+'/'});
-      alert(error ? error.message : 'Signup submitted. Check your email for confirmation.');
+      const button = document.getElementById('createAccountBtn');
+      if (!email || !email.includes('@') || password.length < 8) {
+        return cloudStatus('Enter a valid email and password of at least 8 characters.');
+      }
+      button.disabled = true;
+      cloudStatus('Creating account, please wait...');
+      try {
+        const {data,error} = await supabaseClient.auth.signUp({
+          email, password, options: {emailRedirectTo: location.origin + '/'}
+        });
+        if (error) throw error;
+        cloudStatus(data.session ? 'Account created and signed in. Loading ERP...' : 'Signup submitted. Check your email for confirmation.');
+        if (data.session) await cloudBoot();
+      } catch (error) {
+        cloudStatus('Signup failed: ' + (error.message || String(error)));
+      } finally { button.disabled = false; }
     }
     async function cloudResetRequest() {
       const email = document.getElementById('loginId').value.trim();
-      if (!email) return alert('Enter your email first.');
-      const {error} = await supabaseClient.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/'});
-      alert(error ? error.message : 'If this email is registered, a reset link will be sent.');
+      if (!email || !email.includes('@')) return cloudStatus('Enter a valid email first.');
+      cloudStatus('Requesting password reset...');
+      try {
+        const {error} = await supabaseClient.auth.resetPasswordForEmail(email, {
+          redirectTo: location.origin + '/'
+        });
+        if(error) throw error;
+        cloudStatus('If this email is registered, a reset link has been requested. Check inbox and spam.');
+      } catch(error) {cloudStatus('Password reset failed: ' + (error.message || String(error)));}
     }
     async function cloudBoot() {
       const {data:{user},error} = await supabaseClient.auth.getUser();
