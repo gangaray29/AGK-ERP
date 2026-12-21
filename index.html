@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>AGK ERP - Mobile PWA Accounting & Inventory</title>
+  <link rel="manifest" href="/manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    @page { size: A4 portrait; margin: 10mm; }
+
+    @media print {
+      html, body {
+        display: block !important;
+        width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+      }
+      .no-print { display: none !important; }
+      .print-only {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .invoice-sheet {
+        width: 100% !important;
+        max-width: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+      }
+    }
+
+    .print-only { display: none; }
+    .tab-content { display: none; animation: fadeIn 0.18s ease-in-out; }
+    .tab-content.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen overflow-hidden flex flex-col md:flex-row">
+
+  <!-- Desktop Sidebar -->
+  <aside id="sidebar" class="no-print hidden md:flex flex-col w-64 bg-slate-900 text-slate-200 h-full shrink-0 shadow-xl z-30">
+    <div class="p-4 border-b border-slate-800 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow">
+        <i class="fa-solid fa-layer-group"></i>
+      </div>
+      <div>
+        <h1 class="font-bold text-white leading-tight" id="sidebarCompanyName">AGK ERP</h1>
+        <p class="text-[11px] text-slate-400">Accounting &amp; GST Suite</p>
+      </div>
+    </div>
+    <nav class="flex-1 overflow-y-auto p-3 space-y-1 text-sm" id="desktopNav"></nav>
+    <div class="p-3 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
+      <span><i class="fa-solid fa-circle text-emerald-400 text-[8px] mr-1"></i> PWA Offline Ready</span>
+      <button onclick="downloadFullJSONBackup()" title="Quick Backup" class="hover:text-white"><i class="fa-solid fa-download"></i></button>
+    </div>
+  </aside>
+
+  <!-- Main Content Area -->
+  <div class="flex-1 flex flex-col h-full overflow-hidden bg-slate-100">
+    <!-- Top Header -->
+    <header class="no-print bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0 shadow-sm z-20">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleMobileDrawer()" class="md:hidden text-slate-600 text-xl p-1"><i class="fa-solid fa-bars"></i></button>
+        <div>
+          <h2 id="pageTitle" class="font-bold text-slate-800 text-base md:text-lg leading-tight">Dashboard</h2>
+          <p class="text-[11px] text-slate-500 hidden sm:block" id="headerGSTIN">GSTIN:</p>
+        </div>
+      </div>
+
+      <!-- Global Search -->
+      <div class="flex-1 max-w-md hidden sm:flex items-center bg-slate-100 rounded-lg px-3 py-1.5 border border-slate-200 focus-within:border-blue-500 focus-within:bg-white transition">
+        <i class="fa-solid fa-magnifying-glass text-slate-400 mr-2 text-sm"></i>
+        <input id="globalSearch" type="text" placeholder="Search invoices, products, parties, tickets..." class="bg-transparent w-full text-sm outline-none" oninput="handleGlobalSearch(this.value)" />
+        <button onclick="clearGlobalSearch()" id="clearSearchBtn" class="hidden text-slate-400 hover:text-slate-600 text-xs ml-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="openCameraScanner('global')" class="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border border-indigo-200">
+          <i class="fa-solid fa-barcode"></i> <span class="hidden sm:inline">Scan</span>
+        </button>
+        <button onclick="openDocBuilder('sale', 'Invoice')" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 shadow-sm">
+          <i class="fa-solid fa-plus"></i> <span class="hidden sm:inline">New Bill</span>
+        </button>
+        <div id="activeUserBadge" class="hidden lg:flex items-center gap-2 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg text-xs">
+          <i class="fa-solid fa-user-shield text-slate-600"></i>
+          <span id="activeUserName" class="font-medium text-slate-700">Admin</span>
+          <button onclick="logoutUser()" title="Logout" class="text-rose-600 hover:text-rose-800 ml-1"><i class="fa-solid fa-right-from-bracket"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Workspace -->
+    <main class="no-print flex-1 overflow-y-auto p-3 md:p-5 pb-24 md:pb-6" id="mainScroll">
+
+      <!-- Mobile Search Bar -->
+      <div class="sm:hidden mb-3 flex items-center bg-white rounded-lg px-3 py-2 border border-slate-200 shadow-sm">
+        <i class="fa-solid fa-magnifying-glass text-slate-400 mr-2 text-sm"></i>
+        <input id="mobileGlobalSearch" type="text" placeholder="Search anything across ERP..." class="bg-transparent w-full text-sm outline-none" oninput="handleGlobalSearch(this.value)" />
+      </div>
+
+      <!-- 1. DASHBOARD -->
+      <section id="tab-dashboard" class="tab-content active space-y-4">
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between text-slate-500 text-xs mb-1"><span>Total Sales</span><i class="fa-solid fa-arrow-trend-up text-emerald-500"></i></div>
+            <div class="text-xl font-bold text-slate-800" id="dashSales">₹0</div>
+            <div class="text-[11px] text-emerald-600 mt-1" id="dashSalesCount">0 invoices</div>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between text-slate-500 text-xs mb-1"><span>Total Purchase</span><i class="fa-solid fa-cart-shopping text-blue-500"></i></div>
+            <div class="text-xl font-bold text-slate-800" id="dashPurchase">₹0</div>
+            <div class="text-[11px] text-blue-600 mt-1" id="dashPurchaseCount">0 bills</div>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between text-slate-500 text-xs mb-1"><span>Net Profit</span><i class="fa-solid fa-sack-dollar text-indigo-500"></i></div>
+            <div class="text-xl font-bold text-indigo-700" id="dashProfit">₹0</div>
+            <div class="text-[11px] text-slate-500 mt-1">Margin after expenses</div>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between text-slate-500 text-xs mb-1"><span>Expenses</span><i class="fa-solid fa-wallet text-rose-500"></i></div>
+            <div class="text-xl font-bold text-rose-600" id="dashExpenses">₹0</div>
+            <div class="text-[11px] text-slate-500 mt-1">Operating costs</div>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm col-span-2 lg:col-span-1">
+            <div class="flex items-center justify-between text-slate-500 text-xs mb-1"><span>Stock Value</span><i class="fa-solid fa-boxes-stacked text-amber-500"></i></div>
+            <div class="text-xl font-bold text-slate-800" id="dashStockVal">₹0</div>
+            <div class="text-[11px] text-amber-600 mt-1" id="dashLowStock">0 low stock alerts</div>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 class="font-semibold text-sm">Recent Transactions <span id="dashSearchBadge" class="hidden ml-2 text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Filtered</span></h3>
+              <button onclick="switchTab('sales')" class="text-xs text-blue-600 font-medium">View All</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                  <tr>
+                    <th class="px-4 py-2.5">Doc #</th>
+                    <th class="px-4 py-2.5">Type</th>
+                    <th class="px-4 py-2.5">Party</th>
+                    <th class="px-4 py-2.5">Date</th>
+                    <th class="px-4 py-2.5 text-right">Amount</th>
+                    <th class="px-4 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="dashRecentTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+            <h3 class="font-semibold text-sm">Alerts &amp; Reminders</h3>
+            <div id="dashAlertsBox" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. INVENTORY MANAGEMENT -->
+      <section id="tab-inventory" class="tab-content space-y-4">
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="invSearch" type="text" placeholder="Search product, SKU, serial, barcode, brand..." class="border border-slate-200 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-blue-500 w-60" oninput="renderInventory()" />
+            <select id="invCatFilter" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs outline-none" onchange="renderInventory()">
+              <option value="">All Categories</option>
+            </select>
+            <label class="text-xs flex items-center gap-1 cursor-pointer bg-amber-50 text-amber-800 px-2 py-1.5 rounded-lg border border-amber-200">
+              <input type="checkbox" id="invLowFilter" onchange="renderInventory()" /> Low Stock Only
+            </label>
+          </div>
+          <button onclick="openProductModal()" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+            <i class="fa-solid fa-plus"></i> Add Product
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">SKU / Barcode</th>
+                  <th class="px-3 py-2.5">Product Name</th>
+                  <th class="px-3 py-2.5">Category / Brand</th>
+                  <th class="px-3 py-2.5">HSN &amp; GST%</th>
+                  <th class="px-3 py-2.5 text-right">Purchase Price</th>
+                  <th class="px-3 py-2.5 text-right">Sale Price / Margin</th>
+                  <th class="px-3 py-2.5 text-center">Stock / Alert</th>
+                  <th class="px-3 py-2.5">Serials</th>
+                  <th class="px-3 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. SALES MANAGEMENT -->
+      <section id="tab-sales" class="tab-content space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5 text-xs" id="salesSubTabs">
+            <button onclick="setSalesFilter('All')" class="sales-chip px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium">All</button>
+            <button onclick="setSalesFilter('Invoice')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Invoice</button>
+            <button onclick="setSalesFilter('Quotation')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Quotation</button>
+            <button onclick="setSalesFilter('Sales Order')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Sales Order</button>
+            <button onclick="setSalesFilter('Delivery')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Delivery</button>
+            <button onclick="setSalesFilter('Credit Note')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Credit Note</button>
+            <button onclick="setSalesFilter('Debit Note')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Debit Note</button>
+            <button onclick="setSalesFilter('Sales Return')" class="sales-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Sales Return</button>
+          </div>
+          <button onclick="openDocBuilder('sale', currentSalesFilter === 'All' ? 'Invoice' : currentSalesFilter)" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+            <i class="fa-solid fa-file-invoice"></i> Create Sale Doc
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-3 border-b border-slate-100 flex flex-wrap gap-2 items-center justify-between">
+            <input id="salesSearch" type="text" placeholder="Search invoice #, customer, mobile, PO, serial..." class="border border-slate-200 rounded-lg px-3 py-1.5 text-xs outline-none w-64" oninput="renderSales()" />
+            <span class="text-[11px] text-slate-500">Click any Invoice # to view Tax Invoice format, edit, or print A4 PDF.</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">Doc # / Type</th>
+                  <th class="px-3 py-2.5">Customer / Walk-in</th>
+                  <th class="px-3 py-2.5">Date / PO #</th>
+                  <th class="px-3 py-2.5">Serial / Items</th>
+                  <th class="px-3 py-2.5 text-right">Taxable + GST</th>
+                  <th class="px-3 py-2.5 text-right">Grand Total</th>
+                  <th class="px-3 py-2.5">Payment</th>
+                  <th class="px-3 py-2.5 text-right">Open / Edit / Share</th>
+                </tr>
+              </thead>
+              <tbody id="salesTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. PURCHASE MANAGEMENT -->
+      <section id="tab-purchase" class="tab-content space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            <button onclick="setPurchaseFilter('All')" class="purch-chip px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium">All</button>
+            <button onclick="setPurchaseFilter('Purchase Bill')" class="purch-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Purchase Bill</button>
+            <button onclick="setPurchaseFilter('Purchase Order')" class="purch-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Purchase Order</button>
+            <button onclick="setPurchaseFilter('Purchase Return')" class="purch-chip px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700">Purchase Return</button>
+          </div>
+          <button onclick="openDocBuilder('purchase', currentPurchFilter === 'All' ? 'Purchase Bill' : currentPurchFilter)" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+            <i class="fa-solid fa-cart-plus"></i> Create Purchase Doc
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-3 border-b border-slate-100 flex flex-wrap gap-2 items-center justify-between">
+            <input id="purchSearch" type="text" placeholder="Search bill #, supplier, serial, vendor bill no..." class="border border-slate-200 rounded-lg px-3 py-1.5 text-xs outline-none w-64" oninput="renderPurchase()" />
+            <span class="text-[11px] text-slate-500">Click any Bill # to open details, edit items, or print A4 PDF.</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">Doc # / Type</th>
+                  <th class="px-3 py-2.5">Supplier / Vendor</th>
+                  <th class="px-3 py-2.5">Date / Bill No#</th>
+                  <th class="px-3 py-2.5">Items / Serial</th>
+                  <th class="px-3 py-2.5 text-right">Total (incl. GST)</th>
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 text-right">Open / Edit / Share</th>
+                </tr>
+              </thead>
+              <tbody id="purchaseTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. CRM & AMC -->
+      <section id="tab-crm" class="tab-content space-y-4">
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 class="font-semibold text-sm">Leads &amp; Follow-ups</h3>
+              <button onclick="openLeadModal()" class="bg-blue-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-medium"><i class="fa-solid fa-plus"></i> Add Lead</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                  <tr>
+                    <th class="px-3 py-2">Lead / Mobile</th>
+                    <th class="px-3 py-2">Follow-up</th>
+                    <th class="px-3 py-2">Stage</th>
+                    <th class="px-3 py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="leadsTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <h3 class="font-semibold text-sm">AMC Contracts &amp; Expiry Reminders</h3>
+              <button onclick="openAmcModal()" class="bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg text-xs font-medium"><i class="fa-solid fa-plus"></i> Add AMC</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                  <tr>
+                    <th class="px-3 py-2">Customer / Contract</th>
+                    <th class="px-3 py-2">Expiry Date</th>
+                    <th class="px-3 py-2 text-right">Value</th>
+                    <th class="px-3 py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="amcTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. ACCOUNTING -->
+      <section id="tab-accounting" class="tab-content space-y-4">
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="accSummaryCards"></div>
+
+        <!-- E-Invoice & E-Way Bill Desk -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-semibold text-sm">E-Invoice (IRN) &amp; E-Way Bill Desk</h3>
+              <p class="text-[11px] text-slate-500">Sales invoices se E-Invoice (JSON/IRN) aur E-Way Bill create, export aur print karein.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="openEInvoiceModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+                <i class="fa-solid fa-file-shield"></i> Create E-Invoice
+              </button>
+              <button onclick="openEWayModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
+                <i class="fa-solid fa-truck-fast"></i> Create E-Way Bill
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">Type / Ref</th>
+                  <th class="px-3 py-2.5">Invoice # / Party</th>
+                  <th class="px-3 py-2.5">IRN / EWB No.</th>
+                  <th class="px-3 py-2.5">Vehicle / Mode / KM</th>
+                  <th class="px-3 py-2.5 text-right">Value</th>
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="eComplianceTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold text-sm">Cash Book, Bank, Ledger &amp; Expenses</h3>
+            <div class="flex gap-2">
+              <select id="accTypeFilter" class="border border-slate-200 rounded-lg px-2 py-1 text-xs" onchange="renderAccounting()">
+                <option value="">All Accounts</option>
+                <option value="Cash">Cash Book</option>
+                <option value="Bank">Bank Account</option>
+                <option value="Expense">Expense</option>
+              </select>
+              <button onclick="openAccEntryModal()" class="bg-blue-600 text-white px-3 py-1 rounded-lg text-xs font-medium"><i class="fa-solid fa-plus"></i> Add Entry</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">Date</th>
+                  <th class="px-3 py-2.5">Book / Account</th>
+                  <th class="px-3 py-2.5">Particulars / Ledger</th>
+                  <th class="px-3 py-2.5">Mode / Ref</th>
+                  <th class="px-3 py-2.5 text-right">Debit (Out)</th>
+                  <th class="px-3 py-2.5 text-right">Credit (In)</th>
+                  <th class="px-3 py-2.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="accTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. REPORTS -->
+      <section id="tab-reports" class="tab-content space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-2 text-xs">
+            <button onclick="renderReport('gst')" data-rep="gst" class="rep-btn px-3 py-1.5 rounded-lg bg-slate-900 text-white">GST Summary (GSTR-1/3B)</button>
+            <button onclick="renderReport('sales')" data-rep="sales" class="rep-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Sales Report</button>
+            <button onclick="renderReport('purchase')" data-rep="purchase" class="rep-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Purchase Report</button>
+            <button onclick="renderReport('stock')" data-rep="stock" class="rep-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Stock Valuation</button>
+            <button onclick="renderReport('customer')" data-rep="customer" class="rep-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200">Customer Report</button>
+          </div>
+          <button onclick="exportReportCSV()" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-csv mr-1"></i> Export CSV</button>
+        </div>
+        <div id="reportContainer" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 overflow-x-auto"></div>
+      </section>
+
+      <!-- 8. SERVICE TICKETS -->
+      <section id="tab-service" class="tab-content space-y-4">
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <h3 class="font-semibold text-sm">Service Tickets &amp; Job Sheets</h3>
+          <button onclick="openTicketModal()" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium"><i class="fa-solid fa-plus"></i> New Ticket</button>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">Ticket #</th>
+                  <th class="px-3 py-2.5">Customer / Mobile</th>
+                  <th class="px-3 py-2.5">Device / Serial</th>
+                  <th class="px-3 py-2.5">Issue</th>
+                  <th class="px-3 py-2.5 text-right">Est. Cost</th>
+                  <th class="px-3 py-2.5">Status</th>
+                  <th class="px-3 py-2.5 text-right">Actions / Share</th>
+                </tr>
+              </thead>
+              <tbody id="ticketsTable" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. USER & PARTY MANAGEMENT -->
+      <section id="tab-parties" class="tab-content space-y-4">
+        <div class="grid lg:grid-cols-2 gap-4">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-sm">Customers &amp; Vendors</h3>
+                <p class="text-[11px] text-slate-400">View, Edit, or Delete any party/vendor</p>
+              </div>
+              <button onclick="openPartyModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-medium">
+                <i class="fa-solid fa-plus"></i> Add Party
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                  <tr>
+                    <th class="px-3 py-2.5">Name / Type</th>
+                    <th class="px-3 py-2.5">Mobile / Email</th>
+                    <th class="px-3 py-2.5">GSTIN / Address</th>
+                    <th class="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="partiesTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-sm">Admin, Staff &amp; Permissions</h3>
+                <p class="text-[11px] text-slate-400">Edit any staff member's menu permissions anytime</p>
+              </div>
+              <button onclick="openUserModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-medium">
+                <i class="fa-solid fa-user-plus"></i> Add Staff
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                  <tr>
+                    <th class="px-3 py-2.5">Name / Role</th>
+                    <th class="px-3 py-2.5">Menu Permissions</th>
+                    <th class="px-3 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div class="p-3 border-t border-slate-100 bg-slate-50">
+              <h4 class="text-[11px] font-semibold text-slate-500 uppercase mb-1">Recent Activity Log</h4>
+              <div id="activityLogBox" class="text-[11px] text-slate-600 space-y-1 max-h-28 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10. SETTINGS -->
+      <section id="tab-settings" class="tab-content space-y-4">
+        <div class="max-w-5xl space-y-4">
+
+          <div class="bg-[#fdfbf7] rounded-2xl border border-amber-200/80 shadow-sm p-5 md:p-6 space-y-5">
+            <div class="space-y-2 border-b border-amber-200/70 pb-5">
+              <h3 class="text-xl font-bold text-slate-900">Backup</h3>
+              <p class="text-xs text-slate-700 leading-relaxed">
+                Download every record of your business (invoices, parties, items, stock, payments, accounts) in one file. Keep it safe on your phone, PC or Google Drive.<br/>
+                <span class="text-slate-600">अपने पूरे कारोबार का डेटा एक फ़ाइल में डाउनलोड करें।</span>
+              </p>
+
+              <div class="flex flex-wrap gap-2.5 pt-2">
+                <button onclick="downloadFullJSONBackup()" class="bg-[#eef3ec] hover:bg-[#e2ebdf] text-slate-900 border border-[#c5d3c0] px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2">
+                  <i class="fa-solid fa-file-code text-emerald-700"></i> Download full backup (.json)
+                </button>
+                <button onclick="openLockedBackupModal()" class="bg-[#0f172a] hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 shadow-sm">
+                  <i class="fa-solid fa-lock"></i> Download locked backup
+                </button>
+                <button onclick="downloadExcelBackup()" class="bg-[#eef3ec] hover:bg-[#e2ebdf] text-slate-900 border border-[#c5d3c0] px-4 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2">
+                  <i class="fa-solid fa-file-excel text-emerald-700"></i> Download as Excel
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2.5 border-b border-amber-200/70 pb-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 class="font-bold text-sm text-slate-900">Google Drive / Auto-Backup Status</h4>
+                  <p class="text-xs text-slate-700">For zero-setup Google Drive sync, install <b>Google Drive for Desktop</b> and select that folder below.</p>
+                </div>
+                <span id="backupStatusPill" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">Ready</span>
+              </div>
+
+              <div id="lastBackupStatusLine" class="text-xs text-slate-700 bg-white/80 border border-amber-200/60 rounded-lg px-3 py-2">Last backup: Never</div>
+
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <select id="autoBackupFreq" onchange="saveAutoBackupPrefs()" class="border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs font-medium">
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="manual">Manual only</option>
+                </select>
+                <label class="text-xs text-slate-700">Google OAuth Web Client ID
+                  <input id="agkDriveClientId" type="text" placeholder="123456-abc.apps.googleusercontent.com" class="block mt-1 border rounded-lg px-2 py-1.5 w-64 max-w-full" />
+                </label>
+                <button type="button" onclick="saveAgkDriveClientId()" class="bg-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">Save Client ID</button>
+                <button type="button" onclick="connectGoogleDrive()" class="bg-[#0e4e3a] hover:bg-[#0a3b2c] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-brands fa-google-drive mr-1"></i> Connect Google Drive
+                </button>
+                <span id="driveConnStatus" class="text-[11px] font-medium text-slate-600 px-1">Not connected</span>
+                <button type="button" id="disconnectDriveBtn" onclick="disconnectGoogleDrive()" class="hidden bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-link-slash mr-1"></i> Disconnect
+                </button>
+                <button type="button" id="openDriveFolderBtn" onclick="openDriveBackupFolder()" class="hidden bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 px-3 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-folder-open mr-1 text-blue-600"></i> Open Drive folder
+                </button>
+                <button onclick="runFolderBackupNow()" class="bg-[#eef3ec] hover:bg-[#e2ebdf] text-slate-900 border border-[#c5d3c0] px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-cloud-arrow-up mr-1 text-emerald-700"></i> Back up now
+                </button>
+                <button onclick="downloadExcelBackup()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-table mr-1 text-blue-600"></i> Open the latest Excel
+                </button>
+                <label class="flex items-center gap-1.5 text-xs text-slate-800 cursor-pointer ml-1">
+                  <input type="checkbox" id="alsoSaveExcelChk" checked onchange="saveAutoBackupPrefs()" class="rounded text-emerald-700" />
+                  <span>Also save an Excel copy (.xlsx)</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="space-y-2 border-b border-amber-200/70 pb-5">
+              <h4 class="font-bold text-sm text-slate-900">OneDrive / Google Drive Sync Link</h4>
+              <p class="text-xs text-slate-700">Apna OneDrive ya Google Drive folder link save karein taaki backup upload karne ke liye turant khul sake.</p>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <input id="cloudSyncLink" type="url" placeholder="https://onedrive.live.com/... ya Google Drive folder link" class="flex-1 min-w-[220px] border border-slate-300 bg-white rounded-lg px-3 py-1.5 text-xs outline-none focus:border-blue-600" />
+                <button onclick="saveCloudSyncLink()" class="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-floppy-disk mr-1"></i> Save Link
+                </button>
+                <button onclick="copyCloudSyncLink()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-copy mr-1"></i> Copy
+                </button>
+                <button onclick="openCloudSyncLink()" class="bg-[#0e4e3a] hover:bg-[#0a3b2c] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+                  <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i> Open Drive/OneDrive
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2 border-b border-amber-200/70 pb-5">
+              <h4 class="font-bold text-sm text-slate-900">Backup to a folder on this computer</h4>
+              <p class="text-xs text-slate-700 leading-relaxed">Choose a folder on this computer once (Chrome/Edge).</p>
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button onclick="chooseLocalBackupFolder()" class="bg-[#0e4e3a] hover:bg-[#0a3b2c] text-white px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-sm">
+                  <i class="fa-solid fa-folder-open"></i> Choose a folder
+                </button>
+                <span id="selectedFolderLabel" class="text-xs text-slate-600 font-medium">No folder selected yet</span>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <h4 class="font-bold text-sm text-slate-900">Restore from a backup</h4>
+              <p class="text-xs text-slate-700 leading-relaxed">Restore brings a <b>.json</b> backup or a <b>password-locked backup</b> back into AGK ERP.</p>
+              <div class="pt-1">
+                <label class="inline-flex items-center gap-2 bg-[#0e4e3a] hover:bg-[#0a3b2c] text-white px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer shadow-sm">
+                  <i class="fa-solid fa-rotate-left"></i> Choose a backup file
+                  <input type="file" accept=".json,.enc" class="hidden" onchange="handleRestoreFileSelect(event)" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5 space-y-3">
+              <h3 class="font-bold text-sm border-b pb-2"><i class="fa-solid fa-building mr-1 text-blue-600"></i> Company Profile &amp; Invoice Settings</h3>
+              <div class="grid sm:grid-cols-2 gap-3 text-xs">
+                <div><label class="font-medium block mb-1">Company Name</label><input id="setCompany" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div><label class="font-medium block mb-1">GSTIN</label><input id="setGSTIN" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div><label class="font-medium block mb-1">Phone / WhatsApp</label><input id="setPhone" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div><label class="font-medium block mb-1">Company Email</label><input id="setEmail" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div class="sm:col-span-2"><label class="font-medium block mb-1">Company Address</label><input id="setAddress" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div class="sm:col-span-2"><label class="font-medium block mb-1">Default Terms &amp; Conditions</label><textarea id="setTerms" rows="2" class="w-full border rounded-lg px-3 py-2"></textarea></div>
+                <div><label class="font-medium block mb-1">Invoice Prefix</label><input id="setPrefix" class="w-full border rounded-lg px-3 py-2" /></div>
+                <div><label class="font-medium block mb-1">Currency Symbol</label><input id="setCurrency" value="₹" class="w-full border rounded-lg px-3 py-2" /></div>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-2">
+                <button onclick="saveSettings()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-floppy-disk mr-1"></i> Save Settings</button>
+              </div>
+            </div>
+
+            <div class="space-y-4">
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5 space-y-3">
+                <h3 class="font-bold text-sm border-b pb-2"><i class="fa-solid fa-envelope-circle-check mr-1 text-indigo-600"></i> Email SMTP Configuration (for OTP)</h3>
+                <div class="grid sm:grid-cols-2 gap-3 text-xs">
+                  <div><label class="font-medium block mb-1">SMTP Host</label><input id="setSmtpHost" placeholder="smtp.gmail.com" class="w-full border rounded-lg px-3 py-2" /></div>
+                  <div><label class="font-medium block mb-1">SMTP Port</label><input id="setSmtpPort" placeholder="587" class="w-full border rounded-lg px-3 py-2" /></div>
+                  <div><label class="font-medium block mb-1">Encryption</label>
+                    <select id="setSmtpEnc" class="w-full border rounded-lg px-3 py-2">
+                      <option value="TLS">TLS (Recommended)</option>
+                      <option value="SSL">SSL</option>
+                      <option value="None">None</option>
+                    </select>
+                  </div>
+                  <div><label class="font-medium block mb-1">OTP 2FA Toggle</label>
+                    <select id="setOTP" class="w-full border rounded-lg px-3 py-2">
+                      <option value="Enabled">Enabled (Email OTP)</option>
+                      <option value="Disabled">Disabled</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2"><label class="font-medium block mb-1">SMTP Username / Sender Email</label><input id="setSmtpUser" placeholder="yourbusiness@gmail.com" class="w-full border rounded-lg px-3 py-2" /></div>
+                  <div class="sm:col-span-2"><label class="font-medium block mb-1">SMTP App Password</label><input id="setSmtpPass" type="password" placeholder="••••••••••••" class="w-full border rounded-lg px-3 py-2" /></div>
+                </div>
+                <div class="flex flex-wrap gap-2 pt-1">
+                  <button onclick="saveSettings()" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-save mr-1"></i> Save SMTP</button>
+                  <button onclick="testSmtpConfig()" class="bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-paper-plane mr-1"></i> Test SMTP</button>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 md:p-5 space-y-3">
+                <div class="flex items-center justify-between border-b pb-2">
+                  <h3 class="font-bold text-sm"><i class="fa-solid fa-key mr-1 text-amber-600"></i> User Forgot Password (Email OTP)</h3>
+                  <button onclick="cloudResetRequest()" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium">Reset Password</button>
+                </div>
+                <p class="text-[11px] text-slate-600">Registered users apna email enter karke 6-digit OTP se password reset kar sakte hain.</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav id="mobileBottomNav" class="no-print md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-center py-2 px-1 z-30 safe-bottom shadow-[0_-2px_10px_rgba(0,0,0,0.05)] text-[10px] font-medium">
+      <button onclick="switchTab('dashboard')" data-mobnav="dashboard" class="mob-nav flex flex-col items-center gap-0.5 text-blue-600"><i class="fa-solid fa-chart-pie text-base"></i><span>Home</span></button>
+      <button onclick="switchTab('sales')" data-mobnav="sales" class="mob-nav flex flex-col items-center gap-0.5 text-slate-500"><i class="fa-solid fa-file-invoice text-base"></i><span>Sales</span></button>
+      <button onclick="switchTab('inventory')" data-mobnav="inventory" class="mob-nav flex flex-col items-center gap-0.5 text-slate-500"><i class="fa-solid fa-boxes-stacked text-base"></i><span>Stock</span></button>
+      <button onclick="switchTab('accounting')" data-mobnav="accounting" class="mob-nav flex flex-col items-center gap-0.5 text-slate-500"><i class="fa-solid fa-book text-base"></i><span>Accounts</span></button>
+      <button onclick="toggleMobileDrawer()" class="mob-nav flex flex-col items-center gap-0.5 text-slate-500"><i class="fa-solid fa-grip text-base"></i><span>More</span></button>
+    </nav>
+  </div>
+
+  <!-- Mobile Slide-Out Drawer -->
+  <div id="mobileDrawer" class="no-print fixed inset-0 bg-black/50 z-50 hidden" onclick="toggleMobileDrawer()">
+    <div class="w-64 bg-slate-900 text-slate-200 h-full p-4 flex flex-col" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <span class="font-bold text-white">AGK ERP Menu</span>
+        <button onclick="toggleMobileDrawer()" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+      <div id="mobileDrawerNav" class="space-y-1 text-sm overflow-y-auto flex-1"></div>
+      <div class="pt-3 mt-2 border-t border-slate-800">
+        <button onclick="logoutUser()" class="w-full flex items-center justify-center gap-2 bg-rose-600/90 hover:bg-rose-600 text-white py-2 rounded-lg text-xs font-semibold">
+          <i class="fa-solid fa-right-from-bracket"></i> Logout
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Screen Overlay -->
+  <div id="loginOverlay" class="no-print fixed inset-0 bg-slate-900/95 backdrop-blur-sm z-[70] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+      <div class="bg-blue-700 text-white p-5 text-center space-y-1">
+        <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center mx-auto text-2xl mb-1">
+          <i class="fa-solid fa-layer-group"></i>
+        </div>
+        <h2 class="font-bold text-lg">AGK ERP Login</h2>
+        <p class="text-xs text-blue-100">Role-based access &amp; menu lock</p>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Email</label>
+          <input id="loginId" type="text" value="" placeholder="admin@agkbusiness.in" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-blue-600" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Password</label>
+          <input id="loginPass" type="password" value="" placeholder="••••••" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-blue-600" onkeydown="if(event.key==='Enter') handleLogin()" />
+        </div>
+        <button onclick="handleLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg font-semibold text-sm transition">Sign In</button>
+        <button onclick="cloudSignup()" class="w-full border rounded-lg py-2">Create account</button>
+        <div id="cloudStatus" aria-live="polite" class="text-xs text-blue-700"></div>
+        <button onclick="cloudImportLocal()" class="w-full border rounded-lg py-2">Import saved browser data to empty cloud</button>
+        <div class="flex items-center justify-between pt-1">
+          <button onclick="cloudResetRequest()" class="text-amber-600 hover:underline font-medium">Forgot password?</button>
+          
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Modal Container -->
+  <div id="modalOverlay" class="no-print fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 id="modalTitle" class="font-bold text-sm text-slate-800">Modal</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+      <div id="modalBody" class="p-4 overflow-y-auto text-xs space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- Camera Barcode Scanner Modal -->
+  <div id="scannerModal" class="no-print fixed inset-0 bg-black/80 z-[60] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
+      <div class="p-3 bg-slate-900 text-white flex justify-between items-center text-sm font-semibold">
+        <span><i class="fa-solid fa-camera mr-2"></i> Scan Barcode / QR</span>
+        <button onclick="stopCameraScanner()" class="text-slate-300 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="reader" class="w-full"></div>
+      <div class="p-3 text-center text-xs text-slate-500">Point camera at product barcode. Works on HTTPS / localhost.</div>
+    </div>
+  </div>
+
+  <!-- A4 Print Area -->
+  <div id="printArea" class="print-only bg-white text-black w-full"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/supabase-config.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
